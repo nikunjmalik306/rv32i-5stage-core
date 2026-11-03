@@ -395,7 +395,7 @@ module tb_rv32i_top;
     $dumpvars(0, tb_rv32i_top);
 
     $display("==================================================================");
-    $display(" VERIFICATION RV32I 5-STAGE PROCESSOR REGRESSION SUITE   ");
+    $display(" RV32I 5-STAGE PROCESSOR REGRESSION SUITE        ");
     $display(" Suites: Architecture, Decoupled AW/W Handshakes, Fault Recovery  ");
     $display("==================================================================");
 

@@ -20477,6 +20477,6 @@ Dumping module `\stage_mem'.
 Dumping module `\stage_wb'.
 
 Warnings: 10 unique messages, 14 total
-End of script. Logfile hash: 084f207e97, time: 66.80s, user: 93.57s, system: 1.01s, MEM: 2161.08 MB peak
+End of script. Logfile hash: 084f207e97, time: 67.44s, user: 94.03s, system: 1.50s, MEM: 2434.28 MB peak
 Yosys 0.70+post (git sha1 0c11ea098be065e585a90a06e7b7da49936cf231, Release, AppleClang clang++ 21.0.0.21000334)
 Time spent: 21% 32x opt_expr (19 sec), 19% 19x opt_clean (18 sec), ...

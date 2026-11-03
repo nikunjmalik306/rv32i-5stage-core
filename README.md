@@ -109,7 +109,7 @@ Executed on macOS with **Icarus Verilog** and **GTKWave**:
 
 ```text
 ==================================================================
- VERIFICATION RV32I 5-STAGE PROCESSOR REGRESSION SUITE   
+ RV32I 5-STAGE PROCESSOR REGRESSION SUITE        
  Suites: Architecture, Decoupled AW/W Handshakes, Fault Recovery  
 ==================================================================
 [TB] Reset released at t = 50 ns

@@ -2,7 +2,7 @@
 
 **Repository:** `rv32i-5stage-core`  
 **Standard:** SystemVerilog IEEE 1800-2012 / 1800-2017 | RISC-V RV32I Base Integer ISA | AMBA AXI4-Lite Protocol  
-**Target Applications:** Digital ASIC Design & Verification
+**Target Applications:** Embedded RISC-V Compute / High-Efficiency Application Cores / SoC Processing Subsystems  
 
 ---
 
