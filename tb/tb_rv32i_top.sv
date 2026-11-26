@@ -1,6 +1,6 @@
 // ============================================================================
 // File: tb_rv32i_top.sv
-// Description: verification suite for the 5-stage RV32I core,
+// Description: Self-checking verification suite for the 5-stage RV32I core,
 //              L1 cache, and AMBA AXI4-Lite master bus interface.
 //
 // Verification Scope:
@@ -395,7 +395,7 @@ module tb_rv32i_top;
     $dumpvars(0, tb_rv32i_top);
 
     $display("==================================================================");
-    $display(" RV32I 5-STAGE PROCESSOR REGRESSION SUITE        ");
+    $display(" RV32I 5-STAGE PROCESSOR & L1 CACHE VERIFICATION SUITE          ");
     $display(" Suites: Architecture, Decoupled AW/W Handshakes, Fault Recovery  ");
     $display("==================================================================");
 

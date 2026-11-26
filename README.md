@@ -1,10 +1,23 @@
 # 5-Stage Pipelined RV32I Processor with L1 Cache & AMBA AXI4-Lite
 
 [![CI Regression & Synthesis](https://github.com/nikunjmalik306/rv32i-5stage-core/actions/workflows/ci.yml/badge.svg)](https://github.com/nikunjmalik306/rv32i-5stage-core/actions/workflows/ci.yml)
+[![Language](https://img.shields.io/badge/Language-SystemVerilog-blue.svg)](https://en.wikipedia.org/wiki/SystemVerilog)
+[![ISA](https://img.shields.io/badge/ISA-RISC--V%20RV32I-orange.svg)](https://riscv.org/)
 
-A , fully synthesizable 5-stage pipelined RISC-V RV32I processor core with a 4KB 2-way set-associative Write-Back/Write-Allocate L1 Data Cache and an AMBA AXI4-Lite master bus interface, authored in SystemVerilog (IEEE 1800-2012/2017).
+A synthesizable 5-stage pipelined RISC-V RV32I processor core in SystemVerilog (IEEE 1800-2012/2017) with a 4 KB 2-way set-associative Write-Back/Write-Allocate L1 Data Cache, 64-entry branch predictor, precise bus-fault exception trapping, and an AMBA AXI4-Lite master interface.
 
-Verified with automated multi-suite self-checking testbenches and synthesizable with open-source EDA tools on macOS/Linux (**Icarus Verilog**, **Verilator**, **Yosys**, and **GTKWave**).
+---
+
+## At-a-Glance Specifications & Results
+
+| Subsystem / Metric | Specification / Measured Result | Verification / Artifact |
+| :--- | :--- | :--- |
+| **Pipeline & ISA** | 5-stage (`IF`, `ID`, `EX`, `MEM`, `WB`); 37 RV32I integer instructions | Suite 1 (`test_hazards.hex` + 385 cycles, 256 retired) |
+| **Hazard & Branch Control** | EX/MEM & MEM/WB forwarding, 1-cycle Load-Use stall, 64-entry 2-bit BHT + BTB | Load-Use stall & EX redirect verified in Suite 1 |
+| **L1 Data Cache** | 4 KB, 2-way set-associative (64 sets $\times$ 2 ways $\times$ 32 B lines), pseudo-LRU, WB/WA | Conflict-miss dirty evictions verified in Suites 1–3 |
+| **System Bus Interface** | AMBA AXI4-Lite master with decoupled `AW` / `W` channels | Verified `AW-first`, `W-first`, & 4-cycle read latency (Suite 2) |
+| **Fault & Trap Recovery** | Precise `trap_cause=5` (Load) & `7` (Store), `trap_epc`, `trap_val`, dirty preservation | `SLVERR` word-level injection tests (`S_REFILL_ERR`, `S_EVICT_ERR`) |
+| **Yosys Gate Synthesis** | **831,905** generic cells (41,741 FFs incl. 32,768 cache bits), **0** latches | [`sim/yosys_synth.log`](sim/yosys_synth.log) (`make synth`) |
 
 ---
 
@@ -33,29 +46,12 @@ Verified with automated multi-suite self-checking testbenches and synthesizable 
 +===================================================================================================================+
 ```
 
-### Architectural & Verification Upgrades
-1. **Precise Architectural Exception Handling**:
-   - Implements synchronous exception traps on memory bus faults (`SLVERR`/`DECERR`):
-     - `trap_taken`: Asserts precise trap on faulting memory load/store instruction.
-     - `trap_cause`: Standard RISC-V synchronous exception code (`5` for `CAUSE_LOAD_ACCESS_FAULT`, `7` for `CAUSE_STORE_ACCESS_FAULT`).
-     - `trap_epc`: Captures exact PC of the faulting instruction.
-     - `trap_val`: Captures faulting memory byte address (`dcache_addr`).
-   - **Architectural State Protection**: Suppresses destination register writeback (`mem_out_reg_write = mem_reg_write && !dcache_error`), preventing invalid data from corrupting the register file.
-   - **Pipeline Purge & Vector Redirection**: Flushes speculative younger instructions in `IF/ID`, `ID/EX`, and `EX/MEM`, and redirects PC to parameterizable `TRAP_VECTOR` (default `0x000001E0`).
-2. **Dirty-Data Preservation on Eviction Failure (`S_EVICT_ERR`)**:
-   - If an AXI4-Lite dirty writeback encounters a bus fault (`SLVERR` / `DECERR`), the victim cache line is **NEVER invalidated or cleared**.
-   - Modified data and dirty bits remain strictly preserved in the cache array to prevent silent data loss.
-   - Core receives `dcache_error` notification to trap and handle the bus exception safely.
-3. **Refill Fault Containment (`S_REFILL_ERR`)**:
-   - If a line refill receives a bus error, the line is marked invalid (`valid_array = 0`) so unverified or corrupted memory data is never served to the core.
-4. **Decoupled AXI4-Lite AW & W Channels**:
-   - Write Address (`AW`) and Write Data (`W`) channels operate concurrently with independent handshake tracking (`aw_done`, `w_done`).
-   - Interoperates with `AW-first`, `W-first`, and `simultaneous` slave handshake profiles without deadlock.
-5. **Tightly Coupled Cache/Bridge Handshake**:
-   - Cache burst word counters advance strictly on individual word acceptance (`cmd_valid && cmd_ready`) followed by verified response capture (`rsp_valid`).
-   - Guarantees each word in a 32-byte cache line is issued and consumed exactly once.
-6. **Multi-Suite Directed Regression**:
-   - Covers full RISC-V RV32I ISA, RAW forwarding, 1-cycle load-use stalls, branch taken/not-taken, conflict misses with 32-byte dirty writebacks, AW-first/W-first handshake ordering, and word-level SLVERR fault injection with precise architectural trap assertions.
+### Key Hardware Features
+1. **Precise Architectural Exception Handling:** Captures `trap_taken`, `trap_cause` (`5` = Load Access Fault, `7` = Store Access Fault), `trap_epc`, and `trap_val` (`dcache_addr`); suppresses register writeback (`mem_out_reg_write = mem_reg_write && !dcache_error`), flushes speculative stages, and vectors to `TRAP_VECTOR` (`0x000001E0`).
+2. **Dirty-Data Preservation on Eviction Failure (`S_EVICT_ERR`):** If an AXI4-Lite dirty writeback returns `SLVERR`/`DECERR`, the victim line stays valid and dirty with modified data intact to prevent silent data loss.
+3. **Refill Fault Containment (`S_REFILL_ERR`):** If a refill encounters a bus error, the line remains invalid (`valid_array = 0`) so corrupt data is never served.
+4. **Decoupled AXI4-Lite `AW` & `W` Channels:** Independent `aw_done` / `w_done` handshake tracking interoperates with `AW-first`, `W-first`, and simultaneous slave handshake orderings.
+5. **Tightly Coupled Cache/Bridge Handshake:** Cache burst word counters advance strictly on `cmd_valid && cmd_ready` followed by `rsp_valid`.
 
 ---
 
@@ -64,77 +60,57 @@ Verified with automated multi-suite self-checking testbenches and synthesizable 
 ```text
 rv32i-5stage-core/
 ├── docs/
-│   ├── technical_audit.md          # Architecture, exception traps, cache FSM & gate synthesis
+│   └── technical_audit.md          # Architecture, tradeoffs, trap semantics & Yosys synthesis audit
 ├── rtl/
 │   ├── core/
-│   │   ├── rv32i_types_pkg.sv      # Global opcodes, ALU ops, pipeline constants
-│   │   ├── branch_predictor.sv     # 64-entry 2-bit saturating counter BHT + BTB
-│   │   ├── stage_if.sv             # Instruction Fetch stage + PC logic
-│   │   ├── pipe_reg_if_id.sv       # IF/ID Pipeline Register with flush & stall
-│   │   ├── stage_id.sv             # Instruction Decode + RegFile + ImmGen + Control
-│   │   ├── pipe_reg_id_ex.sv       # ID/EX Pipeline Register with bubble injection
-│   │   ├── stage_ex.sv             # Execute Stage + 32-bit ALU + Branch comparator
-│   │   ├── hazard_unit.sv          # Forwarding unit + Load-Use hazard detector
-│   │   ├── pipe_reg_ex_mem.sv      # EX/MEM Pipeline Register
-│   │   ├── stage_mem.sv            # Memory Stage interface with load/store alignment
-│   │   ├── pipe_reg_mem_wb.sv      # MEM/WB Pipeline Register
+│   │   ├── rv32i_types_pkg.sv      # Opcodes, ALU ops, pipeline types & constants
+│   │   ├── branch_predictor.sv     # 64-entry 2-bit saturating BHT + BTB
+│   │   ├── stage_if.sv             # Instruction Fetch stage + PC muxing
+│   │   ├── pipe_reg_if_id.sv       # IF/ID pipeline register (stall & flush)
+│   │   ├── stage_id.sv             # Instruction decode + 32x32 RegFile + ImmGen
+│   │   ├── pipe_reg_id_ex.sv       # ID/EX pipeline register with bubble injection
+│   │   ├── stage_ex.sv             # 32-bit ALU, forwarding muxes & branch comparator
+│   │   ├── hazard_unit.sv          # Forwarding & Load-Use stall/flush control
+│   │   ├── pipe_reg_ex_mem.sv      # EX/MEM pipeline register
+│   │   ├── stage_mem.sv            # Load/store byte-strobe & alignment stage
+│   │   ├── pipe_reg_mem_wb.sv      # MEM/WB pipeline register
 │   │   ├── stage_wb.sv             # Writeback multiplexer
-│   │   └── rv32i_core.sv           # Top-level core hooking all stages, cache & bus
+│   │   └── rv32i_core.sv           # Top-level core integrating pipeline, cache & bus
 │   ├── cache/
-│   │   └── l1_dcache.sv            # 4KB 2-way L1 Cache with safe error recovery
+│   │   └── l1_dcache.sv            # 4 KB 2-way L1 D-Cache with S_EVICT_ERR / S_REFILL_ERR
 │   └── bus/
-│       └── axi4_lite_master.sv     # AMBA AXI4-Lite Master Bridge (Decoupled AW/W)
+│       └── axi4_lite_master.sv     # AMBA AXI4-Lite Master Bridge (decoupled AW/W)
 ├── tb/
 │   ├── tb_rv32i_top.sv             # Multi-suite self-checking testbench
 │   └── programs/
-│       └── test_hazards.hex        # Machine-code test program with dirty eviction tests
+│       └── test_hazards.hex        # Machine-code test program (hazards & dirty evictions)
 └── sim/
-    ├── Makefile                    # Multi-tool Makefile (Icarus Verilog, Verilator, Yosys, GTKWave)
+    ├── Makefile                    # Icarus Verilog, Yosys & GTKWave build automation
     ├── run_sim.sh                  # Automated execution script
-    ├── synth.ys                    # Yosys open-source synthesis script
-    └── yosys_synth.log             # Gate-level synthesis log & primitive cell breakdown
+    ├── synth.ys                    # Yosys synthesis script
+    └── yosys_synth.log             # Checked-in Yosys gate-level synthesis log
 ```
 
----
-
-## Detailed Documentation
-
-- [Technical Audit & Architectural Specification](docs/technical_audit.md)
+See [Technical Audit & Architectural Specification](docs/technical_audit.md) for detailed module contracts, design tradeoffs, and trap invariants.
 
 ---
 
-## Verification & Simulation Results
+## Verification & Synthesis Results
 
-Executed on macOS with **Icarus Verilog** and **GTKWave**:
+<details>
+<summary><b>Simulation Output (Icarus Verilog — Suites 1, 2 & 3 Passed, 1,125 Cycles)</b></summary>
 
 ```text
 ==================================================================
- RV32I 5-STAGE PROCESSOR REGRESSION SUITE        
- Suites: Architecture, Decoupled AW/W Handshakes, Fault Recovery  
+ RV32I 5-STAGE PROCESSOR & L1 CACHE VERIFICATION SUITE
+ Suites: Architecture, Decoupled AW/W Handshakes, Fault Recovery
 ==================================================================
-[TB] Reset released at t = 50 ns
-[CYCLE 0004] [COMMIT] x01 <= 0x0000000a (10)
-[CYCLE 0005] [COMMIT] x02 <= 0x00000014 (20)
-[CYCLE 0006] [COMMIT] x03 <= 0x0000001e (30)
-[CYCLE 0007] [COMMIT] x04 <= 0x00000014 (20)
-[CYCLE 0008] [COMMIT] x05 <= 0x0000001e (30)
-[CYCLE 0038] [COMMIT] x15 <= 0x00000028 (40)
-[CYCLE 0068] [COMMIT] x16 <= 0x00000032 (50)
-[CYCLE 0155] [HAZARD] Load-Use hazard detected: stall_if=1 stall_id=1 bubble_ex=1
-[CYCLE 0225] [COMMIT] x07 <= 0x0000001e (30)
-[CYCLE 0227] [COMMIT] x08 <= 0x0000002a (42)
-[CYCLE 0228] [CONTROL] EX Redirect fired -> Target PC: 0x00000050
-[CYCLE 0229] [COMMIT] x09 <= 0x00000001 (1)
-[CYCLE 0231] [CONTROL] EX Redirect fired -> Target PC: 0x0000005c
-[CYCLE 0233] [COMMIT] x01 <= 0x00000054 (84)
-[CYCLE 0284] [COMMIT] x10 <= 0x0000002a (42)
-[CYCLE 0305] [COMMIT] x11 <= 0x00000028 (40)
-
+...
 ==================================================================
- [SUITE 1 AUDIT] ARCHITECTURAL REGISTERS & MEMORY VERIFICATION   
+ [SUITE 1 AUDIT] ARCHITECTURAL REGISTERS & MEMORY VERIFICATION
 ==================================================================
-  Total Cycles Elapsed:        353
-  Instructions Retired:        224
+  Total Cycles Elapsed:        385
+  Instructions Retired:        256
   Load-Use Stalls Occurred:    1
   Final x1  (JAL Link x1):     84 (Expected: 84)
   Final x2  (ADDI x2, 20):     20 (Expected: 20)
@@ -152,17 +128,17 @@ Executed on macOS with **Icarus Verilog** and **GTKWave**:
 >>> [PASSED] SUITE 1: Full RISC-V ISA & Dirty Evictions Verified!
 
 ==================================================================
- [SUITE 2] DIRECTED AXI4-LITE HANDSHAKE PROTOCOL TESTS           
+ [SUITE 2] DIRECTED AXI4-LITE HANDSHAKE PROTOCOL TESTS
 ==================================================================
->>> [TEST 2A] Verifying AW-First Write Handshake Ordering...
-    [PASSED] Master safely holds WVALID/WDATA until WREADY asserted.
->>> [TEST 2B] Verifying W-First Write Handshake Ordering...
-    [PASSED] Master safely holds AWVALID/AWADDR until AWREADY asserted.
->>> [TEST 2C] Verifying Multi-Cycle Read Latency Handshake...
-    [PASSED] Master maintains RREADY=1 across variable memory delays.
+>>> [TEST 2A] Executing Real Eviction under AW-First Handshake...
+    [PASSED] Master safely executed AW-First write handshake; RAM[0x4000/4] = 0x77.
+>>> [TEST 2B] Executing Real Eviction under W-First Handshake...
+    [PASSED] Master safely executed W-First write handshake; RAM[0x5000/4] = 0x77.
+>>> [TEST 2C] Executing Real Refill with 4-Cycle Read Latency...
+    [PASSED] Master maintained RREADY=1 across variable memory delays; x28 = 0x77.
 
 ==================================================================
- [SUITE 3] DIRECTED BUS FAULT INJECTION & RECOVERY TESTS         
+ [SUITE 3] DIRECTED BUS FAULT INJECTION & RECOVERY TESTS
 ==================================================================
 >>> [TEST 3A] Injecting SLVERR during Cache Refill at Burst Word 3...
     [PASSED] Architectural exception raised: trap_taken=1, trap_cause=5 (LOAD_ACCESS_FAULT).
@@ -173,7 +149,7 @@ Executed on macOS with **Icarus Verilog** and **GTKWave**:
     [PASSED] CPU redirected to TRAP_VECTOR (0x1E0) and safely resumed execution at Suite 3B.
 >>> [TEST 3B] Injecting SLVERR during Dirty Writeback at Burst Word 7...
     [PASSED] Store access fault architectural trap raised: trap_taken=1, trap_cause=7 (STORE_ACCESS_FAULT).
-    [PASSED] Faulting instruction PC: 0x0000014c | Faulting store address: 0x0000b000
+    [PASSED] Faulting instruction PC: 0x0000015c | Faulting store address: 0x0000b000
     [PASSED] D-Cache asserted cpu_error (dcache_error = 1); fault propagated to CPU.
     [PASSED] Cache entered S_EVICT_ERR; DIRTY line and data PRESERVED in cache!
     [PASSED] Zero data loss on failed eviction writeback (cache_data = 0xDEADBEEF).
@@ -184,46 +160,61 @@ Executed on macOS with **Icarus Verilog** and **GTKWave**:
 ##################################################################
 ```
 
----
+</details>
 
-## Gate-Level Synthesis (Yosys)
-
-Synthesized with Yosys Open SYnthesis Suite:
+<details>
+<summary><b>Gate-Level Synthesis Breakdown (Yosys 0.70+post — 831,905 cells, 0 latches)</b></summary>
 
 ```text
-=== design hierarchy ===
+=== rv32i_core (design hierarchy) ===
 
    Module Hierarchy:
-     rv32i_core (Top)
-       ├── l1_dcache (4KB 2-Way Cache)      : 805,647 cells
-       ├── stage_id (Decode & RegFile)       :   5,807 cells
-       ├── stage_ex (ALU & Comparator)       :   2,799 cells
-       ├── branch_predictor (BHT + BTB)      :  15,107 cells
-       ├── axi4_lite_master (Bus Bridge)     :     243 cells
-       ├── hazard_unit (Forwarding & Stalls) :      90 cells
-       └── Pipeline Registers                :   1,325 cells
+     rv32i_core (Top glue)                :       8 cells
+       ├── l1_dcache (4KB 2-Way Cache)    : 805,637 cells
+       ├── branch_predictor (64-entry)    :  15,107 cells
+       ├── stage_id (Decode & RegFile)    :   5,807 cells
+       ├── stage_ex (ALU & Comparator)    :   2,799 cells
+       ├── stage_mem (Aligner)            :     546 cells
+       ├── axi4_lite_master (Bus Bridge)  :     243 cells
+       ├── stage_if (PC & Fetch)          :     211 cells
+       ├── hazard_unit                    :      94 cells
+       ├── stage_wb                       :      32 cells
+       └── Pipeline Registers (IF..WB)    :   1,421 cells
 
    Primitive Cell Breakdown:
-     $_AND_              : 230,054
-     $_OR_               : 189,451
-     $_MUX_              : 365,120
-     $_XOR_              :   5,441
-     $_DFFE_PP_          :  32,768 (Cache Data & Tag Arrays)
-     $_DFFE_PN0P_        :   8,844 (Pipeline & Core Flip-Flops)
-     $_DFFE_PN0N_        :      30
-     $_DFFE_PN1P_        :      67
+     $_AND_         : 230,055
+     $_OR_          : 189,839
+     $_MUX_         : 365,341
+     $_NOT_         :   4,434
+     $_XOR_         :     495
+     $_DFFE_PP_     :  32,768 (4 KB Cache Data Array Flip-Flops)
+     $_DFFE_PN0P_   :   8,876 (Pipeline, Predictor & Tag Flip-Flops)
+     $_DFFE_PN1P_   :      67
+     $_DFFE_PN0N_   :      30
 
-   Total Cell Count:     831,777
-   Inferred Latches:     0 (Strictly synchronous, lint-clean)
+   Total Cell Count:  831,905
+   Inferred Latches:  0
 ```
+
+</details>
 
 ---
 
-## How to Run
+## Quick Start
 
 ```bash
 cd sim
-make sim       # Compiles and executes full 3-suite regression
-make wave      # Launches GTKWave to view pipeline & bus waveforms
-make synth     # Synthesizes gate-level netlist with Yosys
+make sim       # Compiles and runs all 3 self-checking test suites (Icarus Verilog)
+make synth     # Runs Yosys synthesis and writes sim/yosys_synth.log
+make wave      # Opens rv32i_trace.vcd in GTKWave
 ```
+
+---
+
+## Limitations & Future Work
+
+- **Base Integer Subset Only:** Implements the 37 computational, branch/jump, and load/store instructions of RV32I; `FENCE`, `ECALL`, `EBREAK`, `Zicsr` (`mstatus`, `mepc`, `mtvec`, `MRET`), and `M`/`A`/`C` extensions are not implemented. Trap vectors redirect to `TRAP_VECTOR` via `trap_*` sideband outputs rather than architectural CSR state.
+- **Unmapped Behavioral Instruction Fetch:** Instruction fetch (`imem_addr` / `imem_rdata`) connects to a zero-wait-state testbench ROM rather than an L1 I-Cache sharing the external AXI4-Lite bus.
+- **Flip-Flop Cache Array in Generic Synthesis:** `sim/synth.ys` synthesizes the 4 KB `l1_dcache` data array (`data_array`) into 32,768 discrete `$_DFFE_PP_` flip-flops (`805,637` total cells in `l1_dcache`), rather than mapping to foundry SRAM macros; no post-PnR timing or power signoff is included.
+- **Directed Verification Scope:** Verified with directed ISA/hazard/handshake/fault test suites (Suites 1–3); formal equivalence/property checking and full RISC-V compliance (`riscv-arch-test`) are not yet integrated.
+- **Future Work:** Replace `data_array` flip-flops with compiled SRAM macro wrappers, add an L1 I-Cache + shared AXI4 arbiter, implement `Zicsr` privilege registers (`mepc`, `mcause`, `mtval`, `mret`), add the `M` extension, and integrate `riscv-arch-test`.
